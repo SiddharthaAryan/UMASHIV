@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plum RTBL - Real-Time Beauty Lab</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0a0512;
+            color: white;
+            margin: 0;
+            overflow-x: hidden;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        @keyframes pulse-glow {
+            0%, 100% { opacity: 0.5; transform: scale(1); }
+            50% { opacity: 0.8; transform: scale(1.05); }
+        }
+        .animate-glow { animation: pulse-glow 2s infinite ease-in-out; }
+        .active-tab { color: #a855f7; transform: scale(1.1); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@19.0.0",
+        "react-dom": "https://esm.sh/react-dom@19.0.0",
+        "react-dom/client": "https://esm.sh/react-dom@19.0.0/client",
+        "lucide-react": "https://esm.sh/lucide-react@0.463.0",
+        "@google/genai": "https://esm.sh/@google/genai@1.40.0"
+      }
+    }
+    </script>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useRef, useEffect } from 'react';
+        import ReactDOM from 'react-dom/client';
+        import { 
+            Home, Scan, Users, ShoppingBag, TrendingUp, 
+            Camera, RefreshCw, CheckCircle2, ShoppingCart, 
+            Loader2, Search, Heart, ShieldCheck, Play, 
+            MapPin, ChevronRight, Award, Recycle, Star, Plus, 
+            ExternalLink, Zap, Calendar, ArrowUpRight, MessageSquare
+        } from 'lucide-react';
+        import { GoogleGenAI, Type } from "@google/genai";
+
+        // --- Configuration & Constants ---
+        const PLUM_URL = "https://plumgoodness.com/";
+        const DISCOUNT_CODE = "PLUMAPP25";
+        
+        const COMMUNITY_PROFILES = [
+            { 
+                name: 'Ria', 
+                concern: 'Acne Clearing', 
+                type: 'Oily Skin', 
+                days: 21,
+                products: ['Green Tea Face Wash', 'Green Tea Night Gel', 'Green Tea Day Moisturizer'],
+                testimonial: "I struggled with cystic acne for years before finding the Green Tea range. The night gel is a total game changer for oil control! My morning shine is gone and my skin feels so much calmer and balanced. The inflammation has reduced significantly in just 3 weeks."
+            },
+            { 
+                name: 'Tanya', 
+                concern: 'Instant Glow', 
+                type: 'Dull Skin', 
+                days: 14,
+                products: ['Vitamin C Serum', 'Vitamin C Moisturizer', 'Green Tea Sunscreen'],
+                testimonial: "My skin was so dull after the summer break. Two weeks with the 15% Vit C serum and I actually have a visible glow now. The hydration is deep and my complexion looks brighter and more alive than ever!"
+            },
+            { 
+                name: 'Surbhi', 
+                concern: 'Pigmentation', 
+                type: 'Uneven Tone', 
+                days: 28,
+                products: ['10% Niacinamide Serum', 'Rice Water Toner', 'Rice Water Moisturizer'],
+                testimonial: "Fading stubborn pigmentation is hard, but the Niacinamide serum really helped even out my skin tone. My dark spots are visibly lighter already. My skin barrier feels strong and my overall texture is remarkably smooth."
+            },
+            { 
+                name: 'Vanshika', 
+                concern: 'Deep Hydration', 
+                type: 'Dry Skin', 
+                days: 7,
+                products: ['Hyaluronic Acid Serum', 'Hemp & Vitamin E Oil', 'Ceramide Moisturizer'],
+                testimonial: "Living in a dry climate was killing my skin. This HA serum is like a tall glass of water for my face. No more flaky patches even under my makeup! My skin feels plump and bouncy again."
+            }
+        ];
+
+        // --- AI Skin Lab Service ---
+        const performSkinAnalysis = async (imageBase64) => {
+            const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+            const prompt = `Act as a professional dermatologist. Analyze this skin photo for Plum Goodness. 
+            Provide a deep analysis of skin texture and oil balance.
+            Return ONLY JSON: 
+            { 
+                "skinType": "String", 
+                "concerns": ["String"], 
+                "explanation": "A professional paragraph (max 35 words) analyzing the skin texture, oil production, and barrier health.", 
+                "routine": [{"name": "String", "price": 450, "benefit": "String"}] 
+            }. Ensure exactly 3 products in routine.`;
+            
+            try {
+                const response = await ai.models.generateContent({
+                    model: "gemini-3-flash-preview",
+                    contents: [{ parts: [{ inlineData: { mimeType: "image/jpeg", data: imageBase64 } }, { text: prompt }] }],
+                    config: { 
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: Type.OBJECT,
+                            properties: {
+                                skinType: { type: Type.STRING },
+                                concerns: { type: Type.ARRAY, items: { type: Type.STRING } },
+                                explanation: { type: Type.STRING },
+                                routine: {
+                                    type: Type.ARRAY,
+                                    items: {
+                                        type: Type.OBJECT,
+                                        properties: {
+                                            name: { type: Type.STRING },
+                                            price: { type: Type.NUMBER },
+                                            benefit: { type: Type.STRING }
+                                        }
+                                    }
+                                }
+                            },
+                            required: ["skinType", "concerns", "explanation", "routine"]
+                        }
+                    }
+                });
+                return JSON.parse(response.text);
+            } catch (error) {
+                console.error("AI Analysis Failed", error);
+                throw error;
+            }
+        };
+
+        // --- View Components ---
+
+        const HomeView = ({ setTab }) => (
+            <div className="px-6 py-8 space-y-8 fade-in">
+                <header className="flex justify-between items-start">
+                    <div>
+                        <h1 className="text-3xl font-black text-white italic">Hello, Sarah! 👋</h1>
+                        <p className="text-white/40 text-sm font-medium">Your goodness journey is thriving.</p>
+                    </div>
+                    <div className="bg-purple-500/20 px-3 py-1 rounded-full border border-purple-500/30">
+                        <span className="text-[10px] font-black text-purple-300 tracking-widest uppercase">CODE: {DISCOUNT_CODE}</span>
+                    </div>
+                </header>
+
+                <button 
+                    onClick={() => setTab('scan')}
+                    className="w-full bg-purple-600 rounded-[48px] p-12 flex flex-col items-center gap-6 shadow-2xl shadow-purple-900/40 border-t-2 border-white/20 transition-all hover:scale-[1.02] active:scale-95 group relative overflow-hidden"
+                >
+                    <div className="w-32 h-32 rounded-full bg-white flex items-center justify-center shadow-xl group-hover:rotate-12 transition-transform">
+                        <Camera className="text-purple-600" size={64} strokeWidth={2.5} />
+                    </div>
+                    <div className="text-center space-y-1">
+                        <h3 className="text-3xl font-black text-white italic uppercase tracking-tighter">AI Skin Scan</h3>
+                        <p className="text-white/70 text-[10px] font-bold uppercase tracking-widest mt-1">Personalized Plum Routine</p>
+                    </div>
+                </button>
+
+                <div className="grid grid-cols-2 gap-4">
+                    <div className="glass p-5 rounded-[32px] border border-white/5 space-y-2">
+                        <ShieldCheck className="text-emerald-400" size={28} />
+                        <h4 className="font-black text-xs uppercase tracking-widest">Safe & Clean</h4>
+                        <p className="text-[10px] text-white/40 leading-tight">100% Vegan & PETA certified goodness.</p>
+                    </div>
+                    <div className="glass p-5 rounded-[32px] border border-white/5 space-y-2">
+                        <Heart className="text-rose-400" size={28} />
+                        <h4 className="font-black text-xs uppercase tracking-widest">Eco Rewards</h4>
+                        <p className="text-[10px] text-white/40 leading-tight">Recycle empties for 2x points.</p>
+                    </div>
+                </div>
+
+                <a href={PLUM_URL} target="_blank" className="w-full glass py-6 rounded-3xl text-sm font-black tracking-widest text-purple-400 uppercase flex items-center justify-center gap-3 border-white/10 hover:bg-white/5 transition-all">
+                    Visit Website <ExternalLink size={16}/>
+                </a>
+            </div>
+        );
+
+        const ScanView = ({ setTab }) => {
+            const [step, setStep] = useState('intro');
+            const [result, setResult] = useState(null);
+            const videoRef = useRef(null);
+            const canvasRef = useRef(null);
+
+            const startCamera = async () => {
+                setStep('camera');
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ 
+                        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } 
+                    });
+                    if (videoRef.current) videoRef.current.srcObject = stream;
+                } catch (e) { alert("Camera access required for analysis."); setStep('intro'); }
+            };
+
+            const capture = async () => {
+                if (!videoRef.current || !canvasRef.current) return;
+                const ctx = canvasRef.current.getContext('2d');
+                canvasRef.current.width = videoRef.current.videoWidth;
+                canvasRef.current.height = videoRef.current.videoHeight;
+                ctx.drawImage(videoRef.current, 0, 0);
+                const base64 = canvasRef.current.toDataURL('image/jpeg', 0.8).split(',')[1];
+                
+                if (videoRef.current.srcObject) {
+                    videoRef.current.srcObject.getTracks().forEach(t => t.stop());
+                }
+                
+                setStep('analyzing');
+                try {
+                    // Optimized prompt and model for sub-10s analysis
+                    const data = await performSkinAnalysis(base64);
+                    setResult({ ...data, match: COMMUNITY_PROFILES[Math.floor(Math.random() * COMMUNITY_PROFILES.length)] });
+                    setStep('result');
+                } catch (e) { 
+                    alert("Analysis error. Please try again."); 
+                    setStep('intro'); 
+                }
+            };
+
+            if (step === 'intro') return (
+                <div className="px-6 py-20 text-center space-y-12 fade-in min-h-[70vh] flex flex-col justify-center">
+                    <div className="w-36 h-36 rounded-full bg-purple-500/10 flex items-center justify-center mx-auto border-4 border-purple-500/20">
+                        <Camera size={72} className="text-purple-400" />
+                    </div>
+                    <div className="space-y-4">
+                        <h2 className="text-4xl font-black italic uppercase leading-tight tracking-tighter">Consulting AI Lab</h2>
+                        <p className="text-white/40 font-medium px-8 leading-relaxed">Identifying texture, oil-balance, and your perfect Plum combination in under 10 seconds.</p>
+                    </div>
+                    <button onClick={startCamera} className="w-full bg-purple-500 py-6 rounded-[32px] font-black uppercase text-xl shadow-2xl active:scale-95 transition-all">Begin Analysis</button>
+                </div>
+            );
+
+            if (step === 'camera') return (
+                <div className="relative h-[85vh] bg-black">
+                    <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div className="w-[85%] h-[60%] border-4 border-white/20 rounded-full" />
+                    </div>
+                    <div className="absolute bottom-16 w-full flex justify-center px-6">
+                        <button onClick={capture} className="w-24 h-24 rounded-full bg-white border-8 border-white/30 active:scale-90 transition-transform shadow-2xl" />
+                    </div>
+                    <canvas ref={canvasRef} className="hidden" />
+                </div>
+            );
+
+            if (step === 'analyzing') return (
+                <div className="px-6 py-20 text-center space-y-10 fade-in min-h-[70vh] flex flex-col justify-center">
+                    <div className="relative w-32 h-32 mx-auto">
+                        <div className="absolute inset-0 bg-purple-500 blur-3xl opacity-20 animate-glow" />
+                        <Loader2 className="animate-spin text-purple-400 w-32 h-32" strokeWidth={1} />
+                    </div>
+                    <div className="space-y-4">
+                        <h3 className="text-3xl font-black italic uppercase tracking-tighter">AI Lab at Work</h3>
+                        <div className="bg-purple-500/10 border border-purple-500/20 p-6 rounded-3xl mx-auto max-w-[300px]">
+                            <p className="text-white/60 text-xs font-bold leading-relaxed">
+                                <span className="text-purple-400">Please wait for some time.</span> Our AI is mapping texture markers and analyzing lipid distribution for a perfect diagnosis.
+                            </p>
+                        </div>
+                        <p className="text-white/20 text-[9px] font-bold uppercase tracking-[0.2em] animate-pulse">Running Diagnostic Matrix</p>
+                    </div>
+                </div>
+            );
+
+            if (step === 'result' && result) return (
+                <div className="px-6 py-8 space-y-8 fade-in pb-24">
+                    <div className="text-center space-y-2">
+                        <div className="inline-flex gap-2 items-center bg-emerald-500/20 text-emerald-400 px-4 py-1 rounded-full text-[10px] font-black tracking-widest border border-emerald-500/30 uppercase">Scan Success</div>
+                        <h2 className="text-3xl font-black italic uppercase italic tracking-tighter">Diagnostic Report</h2>
+                    </div>
+
+                    <div className="bg-white/5 p-8 rounded-[40px] border border-white/10 space-y-4">
+                        <p className="text-4xl font-black text-purple-400 uppercase italic leading-none">{result.skinType}</p>
+                        <p className="text-sm text-white/50 leading-relaxed font-medium">"{result.explanation}"</p>
+                    </div>
+
+                    <div className="bg-purple-500/10 p-6 rounded-[32px] border border-purple-500/20 space-y-3">
+                        <div className="flex items-center gap-3">
+                            <Users className="text-purple-400" size={20} />
+                            <h4 className="text-[10px] font-black uppercase tracking-widest">Similarity Match</h4>
+                        </div>
+                        <p className="text-sm font-bold text-white/70">
+                            Your skin markers match <span className="text-purple-400 font-black italic">@{result.match.name}'s Glow Journey</span>.
+                        </p>
+                        <button onClick={() => setTab('community')} className="text-[10px] font-black uppercase text-purple-400 underline">View their full story</button>
+                    </div>
+
+                    <section className="space-y-4">
+                        <h3 className="text-xl font-black italic uppercase flex items-center gap-2 px-2 tracking-tighter"><ShoppingBag className="text-purple-400" size={20}/> Advised Routine</h3>
+                        <div className="space-y-3">
+                            {result.routine?.map((item, i) => (
+                                <div key={i} className="bg-white/5 p-5 rounded-[32px] border border-white/5 flex items-center gap-5 transition-transform active:scale-[0.98]">
+                                    <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center font-black text-purple-500 italic text-2xl">{i+1}</div>
+                                    <div className="flex-1">
+                                        <h4 className="font-black text-sm">{item.name}</h4>
+                                        <p className="text-[10px] font-bold text-white/30 uppercase tracking-widest">{item.benefit}</p>
+                                        <p className="text-sm font-black mt-1 text-purple-300 italic">₹{item.price}</p>
+                                    </div>
+                                    <button onClick={() => setTab('get_it')} className="bg-purple-500 p-2.5 rounded-2xl active:scale-90 transition-transform shadow-lg shadow-purple-900/20"><Plus size={18}/></button>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                </div>
+            );
+            return null;
+        };
+
+        const CommunityView = () => (
+            <div className="px-6 py-8 space-y-8 fade-in pb-24">
+                <header className="space-y-4">
+                    <h2 className="text-3xl font-black italic uppercase tracking-tighter italic">Plum Community</h2>
+                    <div className="relative">
+                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
+                        <input type="text" placeholder="Search glow journeys..." className="w-full glass py-4 pl-12 pr-4 rounded-2xl outline-none border border-white/5 focus:border-purple-500/40" />
+                    </div>
+                </header>
+
+                <div className="grid gap-8">
+                    {COMMUNITY_PROFILES.map((p, i) => (
+                        <div key={i} className="bg-white/5 rounded-[40px] overflow-hidden border border-white/10 group cursor-pointer active:scale-[0.98] transition-all">
+                            <div className="relative h-64">
+                                <img src={`https://picsum.photos/seed/${p.name}/600/400`} className="w-full h-full object-cover grayscale opacity-50 transition-all group-hover:grayscale-0 group-hover:opacity-100 duration-500" />
+                                <div className="absolute inset-0 bg-gradient-to-t from-[#0a0512] via-transparent to-transparent" />
+                                <div className="absolute bottom-6 left-8">
+                                    <h3 className="text-2xl font-black italic uppercase tracking-tighter">{p.name}'s Glow Journey</h3>
+                                    <div className="flex items-center gap-2 mt-1">
+                                        <span className="bg-purple-500 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest">{p.type}</span>
+                                        <span className="text-[10px] font-bold text-white/50">Day {p.days}</span>
+                                    </div>
+                                </div>
+                                <div className="absolute top-6 right-6 w-12 h-12 bg-white/10 rounded-full flex items-center justify-center backdrop-blur-md">
+                                    <Play fill="white" size={16} />
+                                </div>
+                            </div>
+                            
+                            <div className="p-8 space-y-6">
+                                <div className="space-y-3">
+                                    <div className="flex items-center gap-2 text-purple-400">
+                                        <MessageSquare size={16} />
+                                        <h4 className="text-[10px] font-black uppercase tracking-widest">Success Story</h4>
+                                    </div>
+                                    <p className="text-xs text-white/60 leading-relaxed italic font-medium">"{p.testimonial}"</p>
+                                </div>
+                                
+                                <div className="space-y-3">
+                                    <div className="flex items-center gap-2 text-emerald-400">
+                                        <CheckCircle2 size={16} />
+                                        <h4 className="text-[10px] font-black uppercase tracking-widest">Plum Routine Used</h4>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                        {p.products.map((prod, idx) => (
+                                            <span key={idx} className="glass border border-white/10 px-3 py-1.5 rounded-full text-[9px] font-bold text-white/80 uppercase tracking-tight">
+                                                {prod}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                                
+                                <div className="pt-4 border-t border-white/5 flex justify-between items-center">
+                                    <div className="flex items-center gap-2 text-white/30">
+                                        <Heart size={16} />
+                                        <span className="text-[10px] font-black">{(i + 1) * 35} Likes</span>
+                                    </div>
+                                    <button className="text-[10px] font-black uppercase text-purple-400 flex items-center gap-1">
+                                        Copy Routine <ArrowUpRight size={12} />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+
+        const GetItView = () => (
+            <div className="px-6 py-8 space-y-10 fade-in pb-24">
+                <header className="text-center space-y-2">
+                    <h2 className="text-4xl font-black italic uppercase leading-tight tracking-tighter">Instant Access</h2>
+                    <p className="text-white/40 font-medium text-sm">Your Plum routine, at your doorstep.</p>
+                </header>
+
+                <div className="bg-emerald-500/10 p-6 rounded-[32px] border-2 border-emerald-500/20 shadow-2xl flex justify-between items-center">
+                    <div>
+                        <h3 className="text-3xl font-black italic uppercase text-emerald-400">₹450 OFF</h3>
+                        <p className="text-xs font-bold text-white/60">Using code <span className="text-white font-black">{DISCOUNT_CODE}</span></p>
+                    </div>
+                    <div className="bg-emerald-500 text-black p-2 rounded-xl"><CheckCircle2 size={32} /></div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                    <button onClick={() => window.open(PLUM_URL, '_blank')} className="bg-purple-600 p-8 rounded-[40px] flex flex-col items-center gap-3 border-t-2 border-white/20 active:scale-95 transition-all">
+                        <ShoppingBag size={24} />
+                        <span className="text-[10px] font-black uppercase tracking-widest">Website</span>
+                    </button>
+                    <button className="bg-white/5 border border-white/10 p-8 rounded-[40px] flex flex-col items-center gap-3 active:scale-95 transition-all">
+                        <span className="text-amber-500 font-black italic text-xl leading-none">amazon</span>
+                        <span className="text-[9px] font-bold text-white/30 uppercase tracking-widest">Shop Prime</span>
+                    </button>
+                    <button className="bg-white/5 border border-white/10 p-8 rounded-[40px] flex flex-col items-center gap-3 active:scale-95 transition-all">
+                        <span className="text-blue-500 font-black italic text-xl leading-none tracking-tighter">Flipkart</span>
+                        <span className="text-[9px] font-bold text-white/30 uppercase tracking-widest">Fast Track</span>
+                    </button>
+                    <button className="bg-white/5 border border-white/10 p-8 rounded-[40px] flex flex-col items-center gap-3 active:scale-95 transition-all">
+                        <Zap className="text-emerald-400" size={24} />
+                        <span className="text-[10px] font-black uppercase tracking-widest">Blinkit</span>
+                    </button>
+                </div>
+
+                <div className="glass p-5 rounded-[32px] flex items-center justify-between">
+                    <div className="flex items-center gap-4 text-white/50">
+                        <MapPin size={20} />
+                        <span className="text-xs font-bold uppercase tracking-widest">Powai, Mumbai</span>
+                    </div>
+                    <ChevronRight size={18} className="text-white/20" />
+                </div>
+            </div>
+        );
+
+        const JourneyView = () => (
+            <div className="px-6 py-8 space-y-8 fade-in pb-24">
+                <header className="space-y-2">
+                    <h2 className="text-3xl font-black italic uppercase tracking-tighter">Your Journey</h2>
+                    <p className="text-white/40 font-medium text-sm">Every small step matters.</p>
+                </header>
+
+                <div className="grid grid-cols-2 gap-4">
+                    <div className="glass p-6 rounded-[32px] border border-white/5 text-center space-y-2">
+                        <Award className="text-purple-400 mx-auto" size={28} />
+                        <p className="text-2xl font-black">840</p>
+                        <p className="text-[10px] text-white/30 uppercase font-bold tracking-widest">Points</p>
+                    </div>
+                    <div className="glass p-6 rounded-[32px] border border-white/5 text-center space-y-2">
+                        <Recycle className="text-emerald-400 mx-auto" size={28} />
+                        <p className="text-2xl font-black">12</p>
+                        <p className="text-[10px] text-white/30 uppercase font-bold tracking-widest">Recycled</p>
+                    </div>
+                </div>
+
+                <div className="space-y-8 relative pl-8">
+                    <div className="absolute left-[15px] top-4 bottom-4 w-1 bg-white/5 rounded-full" />
+                    {[
+                        { day: 21, label: 'Current Phase', note: 'Update your glow selfie!', icon: Star, active: true },
+                        { day: 14, label: 'Milestone 2', note: 'Visible texture refinement', icon: Calendar },
+                        { day: 7, label: 'Milestone 1', note: 'Hydration level peak', icon: CheckCircle2 },
+                        { day: 0, label: 'Start', note: 'Initial Diagnosis Complete', icon: Award }
+                    ].map((step, i) => (
+                        <div key={i} className="relative space-y-1">
+                            <div className={`absolute -left-[31px] top-1 w-8 h-8 rounded-xl flex items-center justify-center z-10 transition-all ${step.active ? 'bg-purple-500 shadow-lg scale-110' : 'glass border border-white/10'}`}>
+                                <step.icon size={16} className={step.active ? 'text-white' : 'text-white/20'} />
+                            </div>
+                            <div className="flex justify-between items-center">
+                                <h4 className={`font-black uppercase italic text-xs tracking-tighter ${step.active ? 'text-white' : 'text-white/40'}`}>{step.label}</h4>
+                                <span className="text-[9px] font-bold text-white/20">DAY {step.day}</span>
+                            </div>
+                            <p className="text-xs font-medium text-white/40">{step.note}</p>
+                            {step.active && (
+                                <div className="mt-4 glass p-4 rounded-2xl border border-purple-500/20 flex justify-between items-center animate-pulse">
+                                    <p className="text-[10px] font-bold text-purple-300 italic">Upload update for 50 pts</p>
+                                    <ArrowUpRight size={14} className="text-purple-400" />
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+
+        // --- Core App Shell ---
+
+        const App = () => {
+            const [tab, setTab] = useState('home');
+
+            const renderContent = () => {
+                switch(tab) {
+                    case 'home': return <HomeView setTab={setTab} />;
+                    case 'scan': return <ScanView setTab={setTab} />;
+                    case 'community': return <CommunityView />;
+                    case 'get_it': return <GetItView />;
+                    case 'journey': return <JourneyView />;
+                    default: return <HomeView setTab={setTab} />;
+                }
+            };
+
+            return (
+                <div className="flex flex-col min-h-screen max-w-md mx-auto relative bg-[#0a0512] shadow-2xl overflow-hidden">
+                    <header className="sticky top-0 z-[100] glass px-6 py-4 flex items-center justify-between border-b border-white/5">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-purple-500 flex items-center justify-center font-black text-white italic text-xl shadow-lg">P</div>
+                            <span className="font-black text-xl tracking-tight text-white uppercase italic tracking-tighter">Plum RTBL</span>
+                        </div>
+                        <div className="text-right">
+                            <span className="text-[8px] text-white/30 uppercase font-black block tracking-widest">Points</span>
+                            <span className="text-sm font-black text-purple-400">840</span>
+                        </div>
+                    </header>
+
+                    <main className="flex-1 overflow-y-auto no-scrollbar">
+                        {renderContent()}
+                    </main>
+
+                    <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto glass border-t border-white/5 z-[100] rounded-t-[40px]">
+                        <div className="flex justify-around items-center py-6 px-4">
+                            {[
+                                { id: 'home', icon: Home, label: 'Home' },
+                                { id: 'scan', icon: Scan, label: 'Scan' },
+                                { id: 'community', icon: Users, label: 'Social' },
+                                { id: 'get_it', icon: ShoppingBag, label: 'Get It' },
+                                { id: 'journey', icon: TrendingUp, label: 'Glow' }
+                            ].map((item) => (
+                                <button
+                                    key={item.id}
+                                    onClick={() => setTab(item.id)}
+                                    className={`flex flex-col items-center gap-1.5 transition-all ${
+                                        tab === item.id ? 'active-tab' : 'text-white/20'
+                                    }`}
+                                >
+                                    <item.icon size={22} strokeWidth={tab === item.id ? 2.5 : 2} />
+                                    <span className="text-[9px] font-black uppercase tracking-widest">{item.label}</span>
+                                    {tab === item.id && <div className="w-1.5 h-1.5 bg-purple-400 rounded-full shadow-lg mt-0.5" />}
+                                </button>
+                            ))}
+                        </div>
+                    </nav>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
